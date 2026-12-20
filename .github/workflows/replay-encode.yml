@@ -1,0 +1,38 @@
+name: replay-encode
+# Encodes rep.indie replay videos to 720p on GitHub runners. Runs only on pushes to the replay-encode branch.
+# Source links live in private.replay_encode_jobs (service-role only); they are never logged or committed.
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.p.outputs.list }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: p
+        run: echo "list=$(jq -c '.' replay-jobs.json)" >> "$GITHUB_OUTPUT"
+  encode:
+    needs: plan
+    if: needs.plan.outputs.list != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        lesson: ${{ fromJSON(needs.plan.outputs.list) }}
+    env:
+      SB: https://cnojhxwqjwhxzjvkjmmi.supabase.co
+      KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      LES: ${{ matrix.lesson }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: ffmpeg
+        run: command -v ffprobe >/dev/null && ffmpeg -hide_banner -encoders 2>/dev/null | grep -q libx264 || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+      - name: encode and attach
+        shell: bash
+        run: bash scripts/replay-encode.sh
